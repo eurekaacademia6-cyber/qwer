@@ -1,0 +1,571 @@
+name: Build Quotex Vision AI 7.4 Apple Glass
+
+on:
+  push:
+    branches:
+      - main
+
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build-installer:
+    name: Build Windows Installer
+    runs-on: windows-latest
+
+    steps:
+
+      # =========================================================
+      # 1. CHECKOUT
+      # =========================================================
+      - name: Checkout repository
+        uses: actions/checkout@v6
+
+
+      # =========================================================
+      # 2. PYTHON
+      # =========================================================
+      - name: Set up Python 3.12
+        uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: requirements.txt
+
+
+      # =========================================================
+      # 3. DEPENDENCIES
+      # =========================================================
+      - name: Install dependencies
+        shell: pwsh
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -r requirements.txt
+          python -m pip install pyinstaller
+
+          python -c "from PIL import ImageGrab; print('PILLOW OK')"
+
+          Write-Host "DEPENDENCIES INSTALLED"
+
+
+      # =========================================================
+      # 4. PROJECT STRUCTURE
+      # =========================================================
+      - name: Verify project structure
+        shell: pwsh
+        run: |
+
+          $required = @(
+            "main.py",
+            "worker_entry.py",
+            "worker_runtime.py",
+            "supervisor_entry.py",
+
+            "agent_config.py",
+            "agent_memory.py",
+            "agent_brain.py",
+
+            "runtime_config.py",
+            "audit.py",
+
+            "region_config.py",
+            "region_capture.py",
+
+            "capture.py",
+            "timing.py",
+            "requirements.txt",
+
+            "ci_agent_test.py",
+            "ci_full_import_test.py",
+
+            "vision\__init__.py",
+            "vision\models.py",
+            "vision\detector.py",
+            "vision\tracker.py",
+            "vision\chart_lock.py",
+
+            "analysis\__init__.py",
+            "analysis\engine.py",
+            "analysis\indicators.py",
+            "analysis\patterns.py",
+
+            "ui\__init__.py",
+            "ui\main_window.py",
+            "ui\capture_frame.py",
+            "ui\live_preview.py",
+            "ui\overlay.py",
+
+            "installer\QuotexVisionAI.iss"
+          )
+
+          foreach ($file in $required) {
+
+            if (!(Test-Path $file)) {
+              Write-Error "MISSING REQUIRED FILE: $file"
+            }
+
+            Write-Host "OK: $file"
+          }
+
+
+      # =========================================================
+      # 5. PYTHON SYNTAX
+      # =========================================================
+      - name: Validate Python syntax
+        shell: pwsh
+        run: |
+
+          python -m compileall .
+
+          if ($LASTEXITCODE -ne 0) {
+            Write-Error "Python syntax validation failed."
+          }
+
+          Write-Host "PYTHON SYNTAX OK"
+
+
+      # =========================================================
+      # 6. FULL IMPORT GRAPH
+      # =========================================================
+      - name: Validate all project imports
+        shell: pwsh
+        env:
+          QT_QPA_PLATFORM: offscreen
+        run: |
+
+          python ci_full_import_test.py
+
+          if ($LASTEXITCODE -ne 0) {
+            Write-Error "Project import validation failed."
+          }
+
+          Write-Host "ALL PROJECT IMPORTS PASSED"
+
+
+      # =========================================================
+      # 7. RESIZABLE REGION TEST
+      # =========================================================
+      - name: Test resizable capture region
+        shell: pwsh
+        run: |
+
+          python -c "from region_config import CaptureRegion; sizes=[(1900,850),(1600,900),(1280,720),(1024,768),(1400,800)]; [CaptureRegion(width=w,height=h) for w,h in sizes if w>=320 and h>=180]; print('RESIZABLE REGION TEST OK:', sizes)"
+
+          if ($LASTEXITCODE -ne 0) {
+            Write-Error "Resizable region test failed."
+          }
+
+
+      # =========================================================
+      # 8. CAPTURE BACKEND
+      # =========================================================
+      - name: Test capture backend construction
+        shell: pwsh
+        run: |
+
+          python -c "from region_capture import RegionCapture; c=RegionCapture(); print('CAPTURE BACKEND CONSTRUCTION OK'); print(c.backend_status())"
+
+          if ($LASTEXITCODE -ne 0) {
+            Write-Error "Capture backend construction failed."
+          }
+
+
+      # =========================================================
+      # 9. AI AGENT
+      # =========================================================
+      - name: Test AI agent
+        shell: pwsh
+        run: |
+
+          python -c "import runpy; runpy.run_path('ci_agent_test.py')"
+
+          if ($LASTEXITCODE -ne 0) {
+            Write-Error "AI agent test failed."
+          }
+
+          Write-Host "AI AGENT TEST PASSED"
+
+
+      # =========================================================
+      # 10. CHART LOCK
+      # =========================================================
+      - name: Test chart lock engine
+        shell: pwsh
+        run: |
+
+          python -c "import numpy as np, cv2; from vision.chart_lock import ChartLock; img=np.zeros((900,1600,3),dtype=np.uint8); cv2.rectangle(img,(50,100),(1500,820),(28,31,45),-1); [cv2.line(img,(50,y),(1500,y),(55,60,75),1) for y in range(140,800,60)]; [cv2.line(img,(x,100),(x,820),(55,60,75),1) for x in range(100,1500,100)]; r=ChartLock().locate(img); assert r.width>400; assert r.height>250; print('CHART LOCK TEST OK'); print('ROI:',r.roi_norm); print('Confidence:',r.confidence)"
+
+          if ($LASTEXITCODE -ne 0) {
+            Write-Error "Chart lock test failed."
+          }
+
+
+      # =========================================================
+      # 11. CANDLE PATTERNS
+      # =========================================================
+      - name: Test candlestick pattern engine
+        shell: pwsh
+        run: |
+
+          python -c "from vision.models import Candle; from analysis.patterns import detect_patterns; candles=[Candle(i*20,i*20-4,i*20+4,40,60,35,75,50,60,(i%2==0),100,0.95) for i in range(3)]; result=detect_patterns(candles); print('PATTERN ENGINE OK'); print([x.name for x in result])"
+
+          if ($LASTEXITCODE -ne 0) {
+            Write-Error "Candlestick pattern engine failed."
+          }
+
+
+      # =========================================================
+      # 12. WORKER RUNTIME
+      # =========================================================
+      - name: Test worker runtime construction
+        shell: pwsh
+        run: |
+
+          python -c "from worker_runtime import build_runtime; detector,tracker,engine,clock,chart_lock,agent,config=build_runtime(); from audit import SessionAudit; audit=SessionAudit(); assert detector is not None; assert tracker is not None; assert engine is not None; assert clock is not None; assert chart_lock is not None; assert agent is not None; assert config is not None; print('WORKER RUNTIME CONSTRUCTION OK')"
+
+          if ($LASTEXITCODE -ne 0) {
+            Write-Error "Worker runtime construction failed."
+          }
+
+
+      # =========================================================
+      # 13. GUARDIAN
+      # =========================================================
+      - name: Test guardian supervisor
+        shell: pwsh
+        run: |
+
+          python -m py_compile supervisor_entry.py
+          python -c "import supervisor_entry; print('GUARDIAN IMPORT OK')"
+
+          if ($LASTEXITCODE -ne 0) {
+            Write-Error "Guardian supervisor test failed."
+          }
+
+
+      # =========================================================
+      # 14. LIVE PREVIEW
+      # =========================================================
+      - name: Test visible live preview
+        shell: pwsh
+        env:
+          QT_QPA_PLATFORM: offscreen
+        run: |
+
+          python -c "from PySide6.QtWidgets import QApplication; from ui.live_preview import LivePreview; from region_config import CaptureRegion; app=QApplication([]); w=LivePreview(); w.set_region(CaptureRegion(width=1600,height=900)); print('LIVE PREVIEW MODULE OK'); w.close(); app.quit()"
+
+          if ($LASTEXITCODE -ne 0) {
+            Write-Error "Visible live preview test failed."
+          }
+
+
+      # =========================================================
+      # 15. APPLE GLASS MAIN WINDOW
+      # =========================================================
+      - name: Test Apple Glass MainWindow
+        shell: pwsh
+        env:
+          QT_QPA_PLATFORM: offscreen
+        run: |
+
+          python -c "from PySide6.QtWidgets import QApplication; from ui.main_window import MainWindow; app=QApplication([]); w=MainWindow(); print('APPLE GLASS MAINWINDOW OK'); w.close(); app.quit()"
+
+          if ($LASTEXITCODE -ne 0) {
+            Write-Error "Apple Glass MainWindow test failed."
+          }
+
+
+      # =========================================================
+      # 16. WORKER SELF TEST
+      # =========================================================
+      - name: Test worker entry point
+        shell: pwsh
+        run: |
+
+          python worker_entry.py `
+            --self-test `
+            --self-test-seconds 5
+
+          if ($LASTEXITCODE -ne 0) {
+            Write-Error "Worker entry point test failed."
+          }
+
+          Write-Host "WORKER ENTRY POINT OK"
+
+
+      # =========================================================
+      # 17. WORKER SOAK TEST
+      # =========================================================
+      - name: Run worker soak test
+        shell: pwsh
+        run: |
+
+          python worker_entry.py `
+            --self-test `
+            --self-test-seconds 15
+
+          if ($LASTEXITCODE -ne 0) {
+            Write-Error "Worker soak test failed."
+          }
+
+          Write-Host "WORKER SOAK TEST PASSED"
+
+
+      # =========================================================
+      # 18. CLEAN BUILD
+      # =========================================================
+      - name: Clean build directories
+        shell: pwsh
+        run: |
+
+          Remove-Item -Recurse -Force build -ErrorAction SilentlyContinue
+          Remove-Item -Recurse -Force dist -ErrorAction SilentlyContinue
+          Remove-Item -Recurse -Force installer\dist -ErrorAction SilentlyContinue
+
+          New-Item `
+            -ItemType Directory `
+            -Force `
+            -Path installer\dist |
+            Out-Null
+
+
+      # =========================================================
+      # 19. BUILD GUI
+      # =========================================================
+      - name: Build GUI EXE
+        shell: pwsh
+        run: |
+
+          $root = (Get-Location).Path
+
+          python -m PyInstaller `
+            --clean `
+            --noconfirm `
+            --onedir `
+            --windowed `
+            --name "QuotexVisionAI" `
+            --paths "$root" `
+            --collect-all PySide6 `
+            --collect-all cv2 `
+            --collect-all mss `
+            --collect-all PIL `
+            main.py
+
+          if ($LASTEXITCODE -ne 0) {
+            Write-Error "GUI build failed."
+          }
+
+          Write-Host "GUI BUILD OK"
+
+
+      # =========================================================
+      # 20. BUILD GUARDIAN
+      # =========================================================
+      - name: Build Guardian EXE
+        shell: pwsh
+        run: |
+
+          $root = (Get-Location).Path
+
+          python -m PyInstaller `
+            --clean `
+            --noconfirm `
+            --onedir `
+            --console `
+            --name "QuotexVisionAI-Guardian" `
+            --paths "$root" `
+            supervisor_entry.py
+
+          if ($LASTEXITCODE -ne 0) {
+            Write-Error "Guardian build failed."
+          }
+
+          Write-Host "GUARDIAN BUILD OK"
+
+
+      # =========================================================
+      # 21. BUILD WORKER
+      # =========================================================
+      - name: Build Worker EXE
+        shell: pwsh
+        run: |
+
+          $root = (Get-Location).Path
+
+          python -m PyInstaller `
+            --clean `
+            --noconfirm `
+            --onedir `
+            --console `
+            --name "QuotexVisionAI-Worker" `
+            --paths "$root" `
+            --collect-all cv2 `
+            --collect-all mss `
+            --collect-all PIL `
+            worker_entry.py
+
+          if ($LASTEXITCODE -ne 0) {
+            Write-Error "Worker build failed."
+          }
+
+          Write-Host "WORKER BUILD OK"
+
+
+      # =========================================================
+      # 22. VERIFY EXECUTABLES
+      # =========================================================
+      - name: Verify GUI executable
+        shell: pwsh
+        run: |
+
+          if (!(Test-Path `
+            "dist\QuotexVisionAI\QuotexVisionAI.exe")) {
+
+            Write-Error "GUI executable missing."
+          }
+
+          Write-Host "GUI EXE OK"
+
+
+      - name: Verify Guardian executable
+        shell: pwsh
+        run: |
+
+          if (!(Test-Path `
+            "dist\QuotexVisionAI-Guardian\QuotexVisionAI-Guardian.exe")) {
+
+            Write-Error "Guardian executable missing."
+          }
+
+          Write-Host "GUARDIAN EXE OK"
+
+
+      - name: Verify Worker executable
+        shell: pwsh
+        run: |
+
+          if (!(Test-Path `
+            "dist\QuotexVisionAI-Worker\QuotexVisionAI-Worker.exe")) {
+
+            Write-Error "Worker executable missing."
+          }
+
+          Write-Host "WORKER EXE OK"
+
+
+      # =========================================================
+      # 23. PACKAGED WORKER TEST
+      # =========================================================
+      - name: Test packaged Worker EXE
+        shell: pwsh
+        run: |
+
+          & `
+            "dist\QuotexVisionAI-Worker\QuotexVisionAI-Worker.exe" `
+            --self-test `
+            --self-test-seconds 10
+
+          if ($LASTEXITCODE -ne 0) {
+            Write-Error "Packaged worker self-test failed."
+          }
+
+          Write-Host "PACKAGED WORKER TEST OK"
+
+
+      # =========================================================
+      # 24. VERIFY INSTALLER SOURCES
+      # =========================================================
+      - name: Verify installer source directories
+        shell: pwsh
+        run: |
+
+          $paths = @(
+            "dist\QuotexVisionAI",
+            "dist\QuotexVisionAI-Guardian",
+            "dist\QuotexVisionAI-Worker"
+          )
+
+          foreach ($p in $paths) {
+
+            if (!(Test-Path $p)) {
+              Write-Error "Installer source missing: $p"
+            }
+          }
+
+          Write-Host "INSTALLER SOURCES OK"
+
+
+      # =========================================================
+      # 25. INNO SETUP
+      # =========================================================
+      - name: Install Inno Setup
+        shell: pwsh
+        run: |
+
+          choco install `
+            innosetup `
+            -y `
+            --no-progress
+
+          if ($LASTEXITCODE -ne 0) {
+            Write-Error "Inno Setup installation failed."
+          }
+
+
+      # =========================================================
+      # 26. BUILD INSTALLER
+      # =========================================================
+      - name: Build Windows installer
+        shell: pwsh
+        run: |
+
+          $iscc = `
+            "C:\Program Files (x86)\Inno Setup 6\ISCC.exe"
+
+          if (!(Test-Path $iscc)) {
+            Write-Error "Inno Setup compiler not found."
+          }
+
+          & $iscc `
+            "installer\QuotexVisionAI.iss"
+
+          if ($LASTEXITCODE -ne 0) {
+            Write-Error "Installer build failed."
+          }
+
+          Write-Host "INSTALLER BUILD OK"
+
+
+      # =========================================================
+      # 27. VERIFY INSTALLER
+      # =========================================================
+      - name: Verify installer
+        shell: pwsh
+        run: |
+
+          $setup = `
+            "installer\dist\QuotexVisionAI-Setup.exe"
+
+          if (!(Test-Path $setup)) {
+            Write-Error "Installer was not created."
+          }
+
+          Write-Host ""
+          Write-Host "=========================================="
+          Write-Host "QUOTEX VISION AI 7.4 APPLE GLASS READY"
+          Write-Host "=========================================="
+
+          Get-Item $setup
+
+
+      # =========================================================
+      # 28. UPLOAD
+      # =========================================================
+      - name: Upload installer
+        uses: actions/upload-artifact@v4
+        with:
+          name: QuotexVisionAI-Apple-Glass-7.4
+          path: installer/dist/QuotexVisionAI-Setup.exe
+          if-no-files-found: error
