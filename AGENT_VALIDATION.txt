@@ -1,0 +1,11 @@
+{
+  "python_syntax_errors": [],
+  "agent_ci_test": "AI AGENT MEMORY/GATE TEST OK",
+  "target_screen": "1900x850",
+  "live_chart_lock": true,
+  "persistent_candle_agent": true,
+  "agent_memory": true,
+  "agent_self_test_in_workflow": true,
+  "chart_lock_test_in_workflow": true,
+  "version": "6.0-LIVE-AGENT"
+}

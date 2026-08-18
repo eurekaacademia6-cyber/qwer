@@ -1,0 +1,9 @@
+{
+  "python_syntax_errors": [],
+  "pillow_capture_primary": true,
+  "mss_fallback": true,
+  "capture_errors_contained": true,
+  "bounded_worker_restarts": true,
+  "capture_backend_ui": true,
+  "version": "6.2-STABLE-CAPTURE"
+}

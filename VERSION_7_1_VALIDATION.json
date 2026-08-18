@@ -1,0 +1,9 @@
+{
+  "python_syntax_errors": [],
+  "patterns_module": true,
+  "engine_uses_patterns": true,
+  "full_import_test": true,
+  "workflow_pattern_test": true,
+  "workflow_installer_source_check": true,
+  "version": "7.1"
+}

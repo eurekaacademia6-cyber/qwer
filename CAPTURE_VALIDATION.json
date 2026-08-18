@@ -1,0 +1,9 @@
+{
+  "python_syntax_errors": [],
+  "worker_uses_region_capture": true,
+  "worker_exact_1900x850": true,
+  "capture_frame_exact_1900x850": true,
+  "click_through_frame": true,
+  "overlay_candle_boxes": true,
+  "workflow_clean": true
+}

@@ -1,0 +1,11 @@
+{
+  "python_syntax_errors": [],
+  "guardian_file": true,
+  "gui_launches_guardian": true,
+  "installer_contains_guardian": true,
+  "workflow_builds_guardian": true,
+  "child_crash_recovery": true,
+  "guardian_bounded_restart_at_gui_level": true,
+  "exact_capture_1900x850_preserved": true,
+  "version": "6.3-GUARDIAN"
+}
